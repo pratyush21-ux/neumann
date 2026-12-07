@@ -60,7 +60,11 @@ module spiflash (
 	reg [7:0] spi_out;
 	reg spi_io_vld;
 
-	reg powered_up = 0;
+	// --- Original: model started in deep power-down; READ ignored until ABh ---
+	// reg powered_up = 0;
+	// --- New: flash is always in standby after power-on (like a real chip after POR).
+	//     No deep power-down model: ABh (release) and B9h (power-down) have no effect.
+	reg powered_up = 1;
 
 	localparam [3:0] mode_spi         = 1;
 	localparam [3:0] mode_dspi_rd     = 2;
@@ -124,11 +128,13 @@ module spiflash (
 			if (bytecount == 1) begin
 				spi_cmd = buffer;
 
-				if (spi_cmd == 8'h ab)
-					powered_up = 1;
-
-				if (spi_cmd == 8'h b9)
-					powered_up = 0;
+				// --- Original: sleep / wake logic (removed: flash always in standby) ---
+				// if (spi_cmd == 8'h ab)
+				//	powered_up = 1;
+				//
+				// if (spi_cmd == 8'h b9)
+				//	powered_up = 0;
+				// --- New: ABh / B9h accepted but ignored (no state change) ---
 
 				if (spi_cmd == 8'h ff)
 					xip_cmd = 0;
