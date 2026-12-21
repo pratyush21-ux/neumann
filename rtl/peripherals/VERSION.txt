@@ -1,1 +1,6 @@
 cvw commit f9886707927cd24e8092d06dedd83220b7f616e4 (Mon Nov 16 20:04:42 2026 -0800) from https://github.com/openhwfoundation/cvw
+
+neumann_soc: removed the unused SRAM macro wrappers rom1p1r_128x32/128x64 and
+ram1p1rwbe_64x22/64x44/64x128 (used only when USE_SRAM = 1; we use 0, and synthesis
+uses synth/rtl_synth/*_gf28.sv). rom1p1r.sv / ram1p1rwbe.sv still name them in
+their USE_SRAM branches, which are never elaborated.

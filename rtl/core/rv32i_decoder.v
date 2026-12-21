@@ -374,6 +374,11 @@ module rv32i_decoder
             2'b11:   csr_op = `CSR_OP_CLEAR;
             default: csr_illegal = 1'b1;
           endcase
+          // only these CSRs exist (rv32i_cs_registers); any other number traps as illegal
+          case (instr_rdata_i[31:20])
+            12'h300, 12'h305, 12'h341, 12'h342, 12'hF14: ;
+            default: csr_illegal = 1'b1;
+          endcase
           // mstatus (0x300) access flag
           if (~csr_illegal) 
           begin

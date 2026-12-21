@@ -100,6 +100,7 @@ module neumann_soc import cvw::*; #(
 
   // ---------------------------------------------------------------- UART debug unit
   wire        um_req, um_gnt, um_rvalid, um_we;
+  wire        um_err;   // bus error on the debug unit's memory port -> 0x91 / STATUS bit1
   wire [3:0]  um_be;
   wire [31:0] um_addr, um_wdata, um_rdata;
 
@@ -109,7 +110,7 @@ module neumann_soc import cvw::*; #(
     .dbg_addr_o(dbg_addr), .dbg_we_o(dbg_we), .dbg_wdata_o(dbg_wdata), .dbg_rdata_i(dbg_rdata),
     .mem_req_o(um_req), .mem_gnt_i(um_gnt), .mem_rvalid_i(um_rvalid),
     .mem_we_o(um_we), .mem_be_o(um_be), .mem_addr_o(um_addr), .mem_wdata_o(um_wdata),
-    .mem_rdata_i(um_rdata));
+    .mem_rdata_i(um_rdata), .mem_err_i(um_err));
 
   // ---------------------------------------------------------------- OBI -> AHB bridges
   logic [1:0]    IFUHTRANS, LSUHTRANS, DBGHTRANS, HTRANS;
@@ -120,7 +121,6 @@ module neumann_soc import cvw::*; #(
   logic [31:0]   LSUHWDATA, DBGHWDATA, HWDATA, HRDATA;
   logic [3:0]    LSUHWSTRB, DBGHWSTRB, HWSTRB, HPROT;
   logic [1:0]    HMASTER;
-  wire           um_err;   // debug unit has no error input
 
   assign HCLK    = clk_i;
   assign HRESETn = rst_n;

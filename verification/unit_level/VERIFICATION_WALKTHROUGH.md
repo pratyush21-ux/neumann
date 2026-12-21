@@ -234,5 +234,5 @@ Read `+NUMTXN` in the tb_top with `$value$plusargs` like the other blocks do, an
 - `out_valid_stored_o` of the fetch FIFO is unused by the prefetch buffer; it is only
   covered, not checked.
 - Build output (`ALU/work`, `*/sim/work`, `covhtmlreport`, `.ucdb`, `.wlf`, `transcript`)
-  and the `ALU.zip` / `1TOPS_VERIFICATION.zip` files are committed. These are
+  and the `1TOPS_VERIFICATION.zip` file are committed. These are
   regenerated on every run and can be dropped from git.

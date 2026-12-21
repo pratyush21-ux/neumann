@@ -54,7 +54,7 @@ so phase 5 checks that an interrupt is taken from a `wfi` loop and returns corre
 | `ecall`: mcause 11, exact `mepc`, `mstatus` in the trap 0x1800 (MIE was 0) / 0x1880 (MIE was 1: MPIE = 1, MIE = 0), after `mret` 0x1888 (MIE restored) |
 | illegal instructions, each mcause 2 with exact `mepc`: `0xFFFFFFFF`, 16-bit `0x0000`, `mul` (no M extension), reserved `c.jr x0` (`0x8002`); execution continues after the trap |
 | CSR edges: `mepc` read / write; `mcause` keeps only bit 31 and bits 4:0; `mtvec` = 0x8000_0000 |
-| `mscratch` and `mtval` read 0 without a trap |
+| CSRs the core does not have (`mscratch`, `mtval`) trap as illegal instructions (mcause 2, `rd` unchanged) |
 
 ## `rtos_soak` — long FreeRTOS run (`programs/rtos_soak/`)
 
@@ -67,10 +67,25 @@ Checks: all counts exact, **no tick drift** (tick count = elapsed `mtime` / 10 0
 Uses the FreeRTOS kernel and port from `../Test_boot_programs` (`freertos/`, `programs/rtos/`);
 its own `FreeRTOSConfig.h` only raises the heap to 6 000 bytes.
 
+## `regs` — register sweeps and less-used modes (`programs/regs.c`)
+
+Every writable bit of PLIC (priorities, both enable words, both thresholds), CLINT (`mtimecmp`,
+`msip`, `mtime` both words) and the UART / SPI / SDC registers is written to all ones, 0,
+0xA5A5A5A5 and 0x5A5A5A5A and read back against the mask of bits that exist (masks are in the
+golden). UART internal loopback for 5–8 data bits × 1 or 2 stop bits × none / odd / even /
+stick parity, modem lines, overrun, break with BI + FE on the external loopback, FIFO trigger
+levels. SPI modes 1–3 with CS HOLD / OFF and non-default delays; SDC frames with `fmt.dir` = TX.
+
+## `mem` — memory and bus toggles (`programs/mem.c`)
+
+Walking 1 / 0 on one word and address-in-data (then inverted) over IRAM 0x8000_2000–0x8000_3FFF
+and DRAM 0x8001_0100–0x8001_17FF, byte and halfword stores into every lane, all 1024 boot-ROM
+words read (words past `rom.hex` must read 0).
+
 ## Run
 
 ```
-python run_questa.py                 # all 5 programs, CLK_GATING=1 (rtos_soak takes the longest)
+python run_questa.py                 # all 7 programs, CLK_GATING=1 (rtos_soak takes the longest)
 python run_questa.py -p exc gpio32   # some programs
 python run_questa.py -p irq --gui    # waves
 python run_questa.py --cg 0          # CLK_GATING=0
