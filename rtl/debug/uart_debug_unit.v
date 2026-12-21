@@ -6,14 +6,18 @@
 //   0x01                          HALT           -> 0x90
 //   0x02                          RESUME         -> 0x90
 //   0x03                          STEP (1 instr) -> 0x90
-//   0x04                          STATUS         -> 1 byte (bit0 = halted)
+//   0x04                          STATUS         -> 1 byte (bit0 = halted,
+//                                                    bit1 = last READ/WRITE MEM got a bus error)
 //   0x10 <reg>                    READ  GPR      -> 4 bytes
 //   0x11 <reg> <d0..d3>           WRITE GPR      -> 0x90
 //   0x20 <csrL> <csrH>            READ  CSR      -> 4 bytes
 //   0x21 <csrL><csrH> <d0..d3>    WRITE CSR      -> 0x90
 //   0x30                          READ PC        -> 8 bytes (NPC then PPC)
 //   0x40 <a0..a3>                 READ  MEM      -> 4 bytes
-//   0x41 <a0..a3> <d0..d3>        WRITE MEM      -> 0x90
+//   0x41 <a0..a3> <d0..d3>        WRITE MEM      -> 0x90, or 0x91 on a bus error
+//
+// A command whose payload stops for 4096 bit times (35 ms at 115200) is dropped,
+// so an interrupted host session cannot glue its bytes onto the next command.
 //
 // Reg/CSR/PC reads require the core to be halted first (send HALT).
 // ============================================================
@@ -41,13 +45,16 @@ module uart_debug_unit #(
   output reg [3:0]  mem_be_o,
   output reg [31:0] mem_addr_o,
   output reg [31:0] mem_wdata_o,
-  input      [31:0] mem_rdata_i
+  input      [31:0] mem_rdata_i,
+  input             mem_err_i
 );
   // ---- commands ----
   localparam C_HALT=8'h01, C_RES=8'h02, C_STEP=8'h03, C_STAT=8'h04,
              C_RREG=8'h10, C_WREG=8'h11, C_RCSR=8'h20, C_WCSR=8'h21,
              C_RPC=8'h30,  C_RMEM=8'h40, C_WMEM=8'h41;
-  localparam ACK=8'h90;
+  localparam ACK=8'h90, NAK=8'h91;
+  // long enough for USB-UART gaps between host writes, short next to a human restart
+  localparam [27:0] RX_TIMEOUT = CLKS_PER_BIT * 4096;
 
   // ---- UART instances ----
   wire       rx_valid; wire [7:0] rx_byte;
@@ -73,6 +80,8 @@ module uart_debug_unit #(
   reg [3:0] st;
   reg [2:0] step;              // sub-step for multi-op commands (e.g. RPC)
   reg [31:0] rd0, rd1;         // captured read data
+  reg        merr;             // last memory command got a bus error
+  reg [27:0] idle;             // clocks since the last payload byte
 
   // helper: decode payload length from command
   function [3:0] paylen(input [7:0] c);
@@ -93,13 +102,13 @@ module uart_debug_unit #(
       st<=S_RXCMD; need<=0; got<=0; cmd<=0; step<=0;
       dbg_req_o<=0; dbg_addr_o<=0; dbg_we_o<=0; dbg_wdata_o<=0;
       mem_req_o<=0; mem_we_o<=0; mem_be_o<=0; mem_addr_o<=0; mem_wdata_o<=0;
-      tx_send<=0; tx_byte<=0; resp_len<=0; resp_idx<=0; rd0<=0; rd1<=0;
+      tx_send<=0; tx_byte<=0; resp_len<=0; resp_idx<=0; rd0<=0; rd1<=0; merr<=0; idle<=0;
     end else begin
       tx_send<=1'b0;
       case(st)
         // -------- receive --------
         S_RXCMD: begin
-          step<=0; resp_idx<=0;
+          step<=0; resp_idx<=0; idle<=0;
           if(rx_valid) begin
             cmd<=rx_byte; got<=0; need<=paylen(rx_byte);
             st<=(paylen(rx_byte)==0)?S_EXEC:S_RXPAY;
@@ -110,7 +119,9 @@ module uart_debug_unit #(
             pay[got[2:0]]<=rx_byte;
             if(got+1==need) st<=S_EXEC;
             got<=got+1;
-          end
+            idle<=0;
+          end else if(idle==RX_TIMEOUT) st<=S_RXCMD;   // payload stalled: drop the command
+          else idle<=idle+1;
         end
         // -------- dispatch --------
         S_EXEC: begin
@@ -156,13 +167,14 @@ module uart_debug_unit #(
           if(mem_gnt_i) begin mem_req_o<=1'b0; st<=S_MEM_RV; end
         end
         S_MEM_RV: begin
-          if(mem_rvalid_i) begin rd0<=mem_rdata_i; st<=S_BUILD; end
+          if(mem_rvalid_i) begin rd0<=mem_rdata_i; merr<=mem_err_i; st<=S_BUILD; end
         end
         // -------- assemble response --------
         S_BUILD: begin
           case(cmd)
-            C_HALT,C_RES,C_STEP,C_WREG,C_WCSR,C_WMEM: begin resp[0]<=ACK; resp_len<=4'd1; end
-            C_STAT: begin resp[0]<={7'b0, rd0[16]}; resp_len<=4'd1; end
+            C_HALT,C_RES,C_STEP,C_WREG,C_WCSR: begin resp[0]<=ACK; resp_len<=4'd1; end
+            C_WMEM: begin resp[0]<=merr?NAK:ACK; resp_len<=4'd1; end
+            C_STAT: begin resp[0]<={6'b0, merr, rd0[16]}; resp_len<=4'd1; end
             C_RREG,C_RCSR,C_RMEM: begin
               resp[0]<=rd0[7:0]; resp[1]<=rd0[15:8]; resp[2]<=rd0[23:16]; resp[3]<=rd0[31:24];
               resp_len<=4'd4;

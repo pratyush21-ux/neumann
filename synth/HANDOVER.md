@@ -105,7 +105,7 @@ Also checked: `synth/check/tb_bootrom_eq.sv` confirms the synthesis ROM matches 
 ## 7. Known errata (accepted, not bugs for PD)
 
 - `wfi` executes as a NOP; the core only sleeps if `fetch_enable_i`=0.
-- No mie/mip/mscratch/mtval CSRs: they read 0 and do not trap.
+- Only mstatus, mtvec, mepc, mcause and mhartid exist; any other CSR number traps as an illegal instruction.
 - An instruction-fetch bus error is ignored.
 - A misaligned store whose 1st half faults still writes the 2nd half.
 - LOAD funct3 110/111 execute as custom loads and do not raise an illegal-instruction trap.

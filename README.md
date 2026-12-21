@@ -153,14 +153,16 @@ Debug commands:
 | `01` | HALT |
 | `02` | RESUME |
 | `03` | STEP |
-| `04` | STATUS |
+| `04` | STATUS: bit 0 = halted, bit 1 = the last `40`/`41` got a bus error |
 | `10 n` | read GPR n |
 | `11 n d4` | write GPR n |
 | `20 a2` | read CSR |
 | `21 a2 d4` | write CSR |
 | `30` | read NPC + PPC |
 | `40 a4` | read memory word |
-| `41 a4 d4` | write memory word |
+| `41 a4 d4` | write memory word: `90`, or `91` on a bus error |
+
+A command whose payload bytes stop for 4096 bit times (35 ms at 115200) is dropped, and bytes with a bad stop bit are ignored, so an interrupted host session cannot corrupt the next one.
 
 ### config/config.vh — memory map
 

@@ -76,11 +76,14 @@ def report_verilator(d):
         shutil.rmtree(norm)
     os.makedirs(norm)
     pat = re.compile(r'\x01h\x02TOP\.tb_\w+\.dut')
+    pz = re.compile(r'(\x01page\x02[^\x01]*?)__[^\x01]*')
     for f in dats:
         with open(os.path.join(d, f), encoding='latin-1') as src, \
              open(os.path.join(norm, f), 'w', encoding='latin-1') as dst:
             for line in src:
-                dst.write(pat.sub('\x01h\x02TOP.dut', line))
+                # Verilator names parameterised modules __Pz1, __C10, __Pz1_I0... by build order / parameters, which differs
+                # between suites: drop the suffix too, or the same point is counted twice (hit + missed)
+                dst.write(pz.sub(r'\1', pat.sub('\x01h\x02TOP.dut', line)))
     merged = os.path.join(d, 'merged.dat')
     subprocess.run([covhook.tool('verilator_coverage'), '--write', merged] + [os.path.join(norm, f) for f in dats], check=True,
                    stdout=subprocess.DEVNULL)

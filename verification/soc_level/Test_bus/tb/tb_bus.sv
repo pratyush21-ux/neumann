@@ -101,6 +101,96 @@ module tb_bus;
     if (w !== exp) begin $display("ERROR: RMEM %08h = %08h, expected %08h", a, w, exp); errors++; end
   endtask
 
+  // One debug transaction: send the bytes, collect nrx reply bytes (w = first 4, LSB first).
+  // Table-driven on purpose: every call of a timed task is a coroutine for Verilator, and
+  // hundreds of call sites make the C++ build take tens of minutes.
+  task automatic dx(input logic [7:0] tx[$], input int nrx, output logic [31:0] w);
+    logic [7:0] c;
+    foreach (tx[i]) dsend(tx[i]);
+    w = 0;
+    for (int i = 0; i < nrx; i++) begin drecv(c); if (i < 4) w[8*i +: 8] = c; end
+  endtask
+  function automatic void chk(string what, logic [31:0] got, logic [31:0] exp);
+    if (got !== exp) begin $display("ERROR: %s: got %08h, expected %08h", what, got, exp); errors++; end
+  endfunction
+  function automatic void q32(ref logic [7:0] q[$], input logic [31:0] v);
+    for (int b = 0; b < 4; b++) q.push_back(v[8*b +: 8]);
+  endfunction
+
+  // debug link robustness: bus-error reply, stalled-payload timeout, framing errors
+  task automatic debug_link_checks();
+    logic [31:0] w;
+    logic [7:0] q[$];
+    q = {8'h41}; q32(q, 32'h2000_0000); q32(q, 32'h1234_5678);
+    dx(q, 1, w); chk("WMEM to unmapped address", w, 32'h91);
+    dx({8'h04}, 1, w); chk("STATUS after bus error", w, 32'h02);
+    q = {8'h40}; q32(q, 32'h8000_0080); dx(q, 4, w);
+    dx({8'h04}, 1, w); chk("STATUS after good RMEM", w, 32'h00);
+    // host stops after 0x41 + 3 address bytes: the unit must drop it, not glue the next bytes on
+    dx({8'h41, 8'h00, 8'h00, 8'h01}, 0, w);
+    repeat (4096 * DBG_BIT + 100) @(posedge clk);
+    dx({8'h04}, 1, w); chk("STATUS after stalled WMEM", w, 32'h00);
+    // byte with a 0 stop bit (noise / wrong baud) must be ignored
+    dbg_rx = 0; repeat (DBG_BIT) @(posedge clk);
+    for (int b = 0; b < 8; b++) begin dbg_rx = (8'h04 >> b) & 1; repeat (DBG_BIT) @(posedge clk); end
+    repeat (DBG_BIT) @(posedge clk); dbg_rx = 1; repeat (40 * DBG_BIT) @(posedge clk);
+    if (dbg_rxq.size() != 0) begin $display("ERROR: framing-error byte got a reply"); errors++; dbg_rxq.delete(); end
+    dx({8'h04}, 1, w); chk("STATUS after framing error", w, 32'h00);
+    $display("[cyc %0d] debug link checks done", cyc);
+  endtask
+
+  // core debug commands while the program polls DRAM+0x24: halt, regs, CSRs, PC, step, resume.
+  // Every write is undone, so the program must still finish with the golden results.
+  task automatic core_debug_checks();
+    logic [31:0] w, npc, npc0, save, v;
+    logic [7:0] q[$];
+    int moved = 0;
+    dx({8'h01}, 1, w); chk("HALT", w, 32'h90);
+    dx({8'h04}, 1, w); chk("STATUS while halted", w, 32'h01);
+    dx({8'h30}, 8, npc0);
+    dx({8'h30}, 8, npc); chk("NPC while halted", npc, npc0);
+    for (int r = 0; r < 32; r++) begin
+      dx({8'h10, r[7:0]}, 4, w);
+      if (r == 0) chk("x0", w, 0);
+      if (r == 31) save = w;
+    end
+    // x31: every data bit both ways, read back, restore; x0 stays 0
+    for (int i = 0; i < 6; i++) begin
+      v = (i == 0) ? 32'hFFFF_FFFF : (i == 1) ? 32'h0000_0000 : (i == 2) ? 32'hA5A5_5A5A :
+          (i == 3) ? 32'h5A5A_A5A5 : (i == 4) ? save : 32'hFFFF_FFFF;
+      q = {8'h11, (i == 5) ? 8'd0 : 8'd31}; q32(q, v);
+      dx(q, 1, w); chk("WREG", w, 32'h90);
+      dx({8'h10, (i == 5) ? 8'd0 : 8'd31}, 4, w); chk("RREG after WREG", w, (i == 5) ? 32'h0 : v);
+    end
+    // CSRs: read all 5, mepc write / read / restore
+    for (int i = 0; i < 5; i++) begin
+      logic [11:0] a;
+      a = (i == 0) ? 12'h300 : (i == 1) ? 12'h305 : (i == 2) ? 12'h341 : (i == 3) ? 12'h342 : 12'hF14;
+      dx({8'h20, a[7:0], {4'h0, a[11:8]}}, 4, w);
+      if (i == 2) save = w;
+      if (i == 4) chk("mhartid", w, 0);
+    end
+    for (int i = 0; i < 2; i++) begin
+      v = i ? save : 32'h8000_1234;
+      q = {8'h21, 8'h41, 8'h03}; q32(q, v);
+      dx(q, 1, w); chk("WCSR mepc", w, 32'h90);
+      dx({8'h20, 8'h41, 8'h03}, 4, w); chk("mepc after WCSR", w, v);
+    end
+    // single steps: still halted after each, and the PC moves
+    for (int k = 0; k < 8; k++) begin
+      dx({8'h03}, 1, w); chk("STEP", w, 32'h90);
+      repeat (50) @(posedge clk);
+      dx({8'h04}, 1, w); chk("STATUS after STEP", w, 32'h01);
+      dx({8'h30}, 8, npc);
+      if (npc !== npc0) moved++;
+      npc0 = npc;
+    end
+    if (moved == 0) begin $display("ERROR: 8 single steps did not move the PC"); errors++; end
+    dx({8'h02}, 1, w); chk("RESUME", w, 32'h90);
+    dx({8'h04}, 1, w); chk("STATUS after RESUME", w, 32'h00);
+    $display("[cyc %0d] core debug checks done (%0d of 8 steps moved the PC)", cyc, moved);
+  endtask
+
   task automatic three_masters();
     int t0;
     while (dram('h20) != 32'h5741 && cyc < max_cyc) @(posedge clk);
@@ -110,6 +200,7 @@ module tb_bus;
       wmem(32'h8001_1000 + 4 * i, 32'hDB00_0000 | ((i * 32'h0101_0101) & 32'h00FF_FFFF));
       if (i % 8 == 7) rmem_check(32'h8000_0080 + 4 * i, `IRAM[('h80 + 4 * i) / 4]);
     end
+    core_debug_checks();
     wmem(32'h8001_0024, 32'h0000_0D0E);
     $display("[cyc %0d] debug unit done (%0d cycles of concurrent traffic)", cyc, cyc - t0);
   endtask
@@ -146,7 +237,7 @@ module tb_bus;
     if (nrom == 0 || ni == 0) begin errors++; max_cyc = 0; end
     repeat (5) @(posedge clk);
     rst_n = (max_cyc != 0);
-    if (rst_n) three_masters();
+    if (rst_n) begin three_masters(); debug_link_checks(); end
     while (dram('h00) != 32'hC0DE0001 && (dram('h00) >> 20) != 32'hBAD && cyc < max_cyc) @(posedge clk);
     if (dram('h00) != 32'hC0DE0001) begin
       $display("ERROR: program did not finish: SIG_STATUS %08h, cycle %0d, RESULT_N %0d",

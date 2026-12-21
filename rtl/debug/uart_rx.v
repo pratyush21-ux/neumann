@@ -39,7 +39,7 @@ module uart_rx #(parameter CLKS_PER_BIT=868)(
         end
         S_STOP: begin
           if(cnt<BIT_END) cnt<=cnt+1;
-          else begin cnt<=0; valid_o<=1'b1; st<=S_IDLE; end
+          else begin cnt<=0; valid_o<=rx_q; st<=S_IDLE; end   // stop bit must be 1: framing errors / noise are dropped
         end
         default: st<=S_IDLE;
       endcase

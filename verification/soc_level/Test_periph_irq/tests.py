@@ -1,7 +1,7 @@
 """tests.py - test list shared by build.py, run_questa.py and run_verilator.py."""
 T = 'verification/soc_level/Test_periph_irq'           # paths relative to neumann_soc/ (simulators run there)
 B = T + '/build'
-PROGRAMS = ['irq', 'periph', 'gpio32', 'exc', 'rtos_soak']
+PROGRAMS = ['irq', 'periph', 'gpio32', 'exc', 'rtos_soak', 'regs', 'mem']
 MAXCYC = {'rtos_soak': 30000000}          # default 3 M clocks
 KEYS = ('program done', 'MISMATCH', 'ERROR', 'checked', 'tb_periph', 'RESULT')
 SOURCES = [T + '/tb/spi_mem.sv', T + '/tb/tb_periph.sv']
