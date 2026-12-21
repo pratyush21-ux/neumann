@@ -13,11 +13,11 @@
 //  mul (M extension not present):     [9] mcause 2  [10] mepc ok 1
 //  c.jr x0 (reserved, 0x8002):        [11] mcause 2 [12] mepc ok 1
 //  after each trap execution continued at the next instruction: [13] 1
-//  CSRs not implemented on this core (errata): mscratch write/read, no trap: [14] value 0
-//                                              [15] mtval reads 0   [16] traps for both: 0
+//  CSRs not implemented on this core trap as illegal: csrw mscratch, csrr mscratch, csrr mtval
+//                                  [14] mcause 2   [15] rd left unchanged 1   [16] traps: 3
 //  mepc write/read: [17] 0x80000124   mcause write 0x8000001F / 0x12345678 -> [18] 0x8000001F
 //  [19] 0x00000018 (only bit 31 and bits 4:0 exist)   mtvec: [20] 0x80000000
-//  [21] traps in total: 6
+//  [21] traps in total: 9
 #define TEST_NO_C_TRAP
 #include "test.h"
 
@@ -72,10 +72,12 @@ int main(void)
   result(cont);
 
   // ---------------------------------------------------------------- CSR edges
-  uint32_t t0 = n_trap, v;
+  uint32_t t0 = n_trap, v = 0xA5A5A5A5u;
+  t_cause = 0;
   __asm__ volatile("csrw 0x340, %0" :: "r"(0x12345678u));          // mscratch
-  __asm__ volatile("csrr %0, 0x340" : "=r"(v));  result(v);
-  __asm__ volatile("csrr %0, 0x343" : "=r"(v));  result(v);         // mtval
+  __asm__ volatile("csrr %0, 0x340" : "+r"(v));                    // traps: v must not change
+  __asm__ volatile("csrr %0, 0x343" : "+r"(v));                    // mtval
+  result(t_cause); result(v == 0xA5A5A5A5u);
   result(n_trap - t0);
   __asm__ volatile("csrw mepc, %0" :: "r"(0x80000124u));
   __asm__ volatile("csrr %0, mepc" : "=r"(v));   result(v);
