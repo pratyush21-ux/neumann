@@ -20,6 +20,7 @@ full details.
 | `Test_bus/` | back-door preload, direct boot (`01`) + debug unit traffic | misaligned loads / stores (split by the core), bus errors on unmapped addresses (load / store access fault), ROM write ignored, address aliasing, three AHB masters (fetch, LSU, debug unit) at once. Debug UART: HALT / STEP / RESUME / STATUS, all 32 GPRs and the 5 CSRs read, GPR / CSR writes and restore, PC reads, `0x91` on a bus error, stalled-command timeout, bad stop bit ignored |
 | `Test_random/` | back-door preload, direct boot (`01`) | 100 random RV32IC programs (40 blocks × 25 instructions, register dump after every block), signature compared word by word with Spike |
 | `Test_hello/` | back-door preload, direct boot (`01`) | the smallest test: 10 instructions compute 5 + 7, the testbench compares DRAM with the Python answer key. Start here to learn the 4 steps every suite uses |
+| `Test_fpga/` | debug UART on a real board, Digilent Basys 3 (`10`) | the SoC on an FPGA at 50 MHz: debug link, then the 6 programs of `Test_boot_programs`, results vs the same golden files. Run by hand, not part of `run_all.py` |
 
 ## Results
 
